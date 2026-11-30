@@ -9,7 +9,8 @@ typedef enum
     LOADI, LOAD, STORE, //Memory
     BEQ, BNE, BLT, //BRANCH
     JMP_REL12, //last non special
-    JMP, CALL, RET, HALT, RES1, MUL, XORI, SHL, SHR, PUSH, POP, RES2, SHLI, SHRI, RES3, DIV //Special
+    JALR, RES1, RES2, RES3, RES4, MUL, XORI, SHL, SHR, RES5, RES6, RES7, SHLI, SHRI, RES8, DIV, //Special
+    HALT, SLEEP
 } opcode_t;
 
 typedef struct
@@ -22,6 +23,8 @@ typedef struct
 
 } opcode_data;
 
+long long line = 1;
+
 static const opcode_data OPCODE_TABLE[64] = 
 {
     [4]  = {AND, "AND", 3},
@@ -31,26 +34,23 @@ static const opcode_data OPCODE_TABLE[64] =
     [17] = {BLT, "BLT", 3},
     [18] = {SHL, "SHL", 3},
     [19] = {SHLI, "SHLI", 4},
-    [21] = {CALL, "CALL", 4},
-    [23] = {JMP, "JMP", 3},
     [26] = {HALT, "HALT", 4},
+    [28] = {JALR, "JALR", 4},
     [29] = {JMP_REL12, "JMP_REL12", 9},
-    [33] = {POP, "POP", 3},
     [34] = {SLT, "SLT", 3},
     [35] = {SLTU, "SLTU", 4},
     [39] = {STORE, "STORE", 5},
     [40] = {BEQ, "BEQ", 3},
-    [41] = {PUSH, "PUSH", 4},
     [46] = {BNE, "BNE", 3},
     [48] = {ADD, "ADD", 3},
     [49] = {ADDI, "ADDI", 4},
     [50] = {SUB, "SUB", 3},
-    [51] = {RET, "RET", 3},
     [53] = {OR, "OR", 2},
     [55] = {LOAD, "LOAD", 4},
     [56] = {LOADI, "LOADI", 5},
     [59] = {XOR, "XOR", 3},
     [60] = {XORI, "XORI", 4},
+    [61] = {SLEEP, "SLEEP", 5},
     [63] = {DIV, "DIV", 3}
 };
 
@@ -169,6 +169,7 @@ int main(void)
 
             if (has_content == 0)
             {
+                line++;
                 continue;
             }
 
@@ -178,6 +179,7 @@ int main(void)
             fprintf(binary, "%04X\n", (unsigned)binary_instruction);
 
             has_content = 0;
+            line++;
             continue;
         }
         else if (ch == '\r')
@@ -190,14 +192,14 @@ int main(void)
 
             if ((counter < 0) || (counter > 3))
             {
-                printf("Five fields on a line, invalid assembly file");
+                printf("Five fields on a line, invalid assembly file. Line: %lld\n", line);
                 return 1;
             }
             else if ((counter > 0) && (counter <= 3))
             {
                 if (i == 6) 
                 {
-                    printf("invalid assembly, too many characters");
+                    printf("Invalid assembly, too many characters. Line: %lld\n", line);
                     return 1;
                 }
             }
@@ -205,7 +207,7 @@ int main(void)
             {
                 if (i == 9) 
                 {
-                    printf("invalid assembly, too many characters");
+                    printf("Invalid assembly, too many characters. Line: %lld\n", line);
                     return 1;
                 }
             }
@@ -254,6 +256,12 @@ uint16_t decoder(opcode_t opcode, char* field1, char* field2, char* field3)
     {
         byte0 = 15;
         byte2 = (uint16_t) opcode % 16;
+        if ((uint16_t) opcode > 31)
+        {
+            byte0 = 15;
+            byte2 = 0;
+            
+        }
     } 
 
   
@@ -342,27 +350,37 @@ uint16_t decoder(opcode_t opcode, char* field1, char* field2, char* field3)
             immediate = immediate_checker(opcode, field1);
             byte1 = (immediate >> 8) & 0xF;
             byte2 = (immediate >> 4) & 0xF;
-            byte3 = (immediate) & 0xF;
+            byte3 = (immediate) & 0xF; 
+
             expected_fields = 1;
 
             break;
-
         }
-
         // Special
-        case JMP:
-        case CALL:
+        case JALR:
         {
-            byte3 = reg_string_to_num(field1);
-            expected_fields = 1;
+
+            immediate = immediate_checker(opcode, field1);
+            byte1 = (immediate) & 0xF;
+            byte3 = reg_string_to_num(field2);
+            expected_fields = 2;
 
             break;
-        }
-        case RET:
+
+        } 
         case HALT:
         {
 
             expected_fields = 0;
+            byte1 = 2;
+
+            break;
+        }
+        case SLEEP:
+        {   
+
+            expected_fields = 0;
+            byte1 = 3;
 
             break;
         }
@@ -393,24 +411,7 @@ uint16_t decoder(opcode_t opcode, char* field1, char* field2, char* field3)
 
             break;
         }
-        case PUSH:
-        case POP:
-        {
-            byte1 = reg_string_to_num(field1);
 
-            if (opcode == POP)
-            {
-                if ((byte1 & 0xF) == 15)
-                {
-                    printf("illegal to pop R15\n");
-                    exit(1);
-                }
-            }
-
-            expected_fields = 1;
-
-            break;
-        }
         case SHLI:
         case SHRI:
         {
@@ -434,7 +435,7 @@ uint16_t decoder(opcode_t opcode, char* field1, char* field2, char* field3)
 
         default:
         {
-            printf("Not a valid opcode\n");
+            printf("Not a valid opcode. Line: %lld\n", line);
             exit(1);
             break;
         }
@@ -443,7 +444,7 @@ uint16_t decoder(opcode_t opcode, char* field1, char* field2, char* field3)
     if ( ( (expected_fields < 1) && (field1[0] != '\0') ) || ( (expected_fields < 2) && (field2[0] != '\0') ) || ( (expected_fields < 3) && (field3[0] != '\0') ) )
     {
 
-        printf("Instruction has too many operands\n");
+        printf("Instruction has too many operands. Line: %lld\n", line);
         exit(1);
 
     }
@@ -469,7 +470,7 @@ uint16_t immediate_checker(opcode_t opcode, char* immediate_str)
 
     if (immediate_str == NULL || immediate_str[0] == '\0') 
     {
-        printf("No number\n");
+        printf("No number. Line: %lld\n", line);
         exit(1);
     }
 
@@ -484,7 +485,7 @@ uint16_t immediate_checker(opcode_t opcode, char* immediate_str)
         minus_flag = -1;
         if (immediate_str[i] == '\0') 
         { 
-            printf("Not a number, lone '-'\n");
+            printf("Not a number, lone '-'. Line: %lld\n", line);
             exit(1);
         }
     }
@@ -494,7 +495,7 @@ uint16_t immediate_checker(opcode_t opcode, char* immediate_str)
 
         if (!(('0' <= *(immediate_str + i)) && (*(immediate_str + i) <= '9')))
         {
-            printf("Not a number\n");
+            printf("Not a number. Line: %lld\n", line);
             exit(1);
         }
         immediate = (immediate * 10) +  (*(immediate_str + i) - '0');
@@ -517,7 +518,7 @@ uint16_t immediate_checker(opcode_t opcode, char* immediate_str)
             if ( !((immediate >= -8) && (immediate <= 7)) )
             {
 
-                printf("Immediate out of range\n");
+                printf("Immediate out of range. Line: %lld\n", line);
                 exit(1);
             }
 
@@ -531,7 +532,7 @@ uint16_t immediate_checker(opcode_t opcode, char* immediate_str)
             if ( !((immediate >= 0) && (immediate <= 15)) )
             {
 
-                printf("Immediate out of range\n");
+                printf("Immediate out of range. Line: %lld\n", line);
                 exit(1);
             }
 
@@ -544,7 +545,7 @@ uint16_t immediate_checker(opcode_t opcode, char* immediate_str)
             if ( !((immediate >= 0) && (immediate <= 255)) )
             {
 
-                printf("Immediate out of range\n");
+                printf("Immediate out of range. Line: %lld\n", line);
                 exit(1);
             }
             
@@ -557,16 +558,31 @@ uint16_t immediate_checker(opcode_t opcode, char* immediate_str)
             if ( !((immediate >= -2048) && (immediate <= 2047)) )
             {
 
-                printf("Immediate out of range\n");
+                printf("Immediate out of range. Line: %lld\n", line);
                 exit(1);
             }
             
             break;
         }
 
+
+        case JALR:
+        {
+
+            if ( !((immediate >= 0) && (immediate <= 1)) )
+            {
+
+                printf("Immediate out of range. Line: %lld\n", line);
+                exit(1);
+            }
+            
+
+            break;
+        }
+
         default:
         {
-            printf("Instruction does not take an immediate\n");
+            printf("Instruction does not take an immediate. Line: %lld\n", line);
             exit(1);
         }
 
@@ -596,7 +612,7 @@ uint16_t reg_string_to_num(char* field)
     }
     if (i > 3 || i < 2)
     {
-        printf("Register length not long enough\n"); //exits right away to prevent a null string read
+        printf("Register length not long enough. Line: %lld\n", line); //exits right away to prevent a null string read
         exit(1);
     }
     //now we have a 2-3 character string
@@ -627,7 +643,7 @@ uint16_t reg_string_to_num(char* field)
 
     if (error)
     {
-        printf("Invalid Register Syntax\n");
+        printf("Invalid Register Syntax. Line: %lld\n", line);
         exit(1);
     }
 
@@ -658,7 +674,7 @@ opcode_t tokenize(char* opcode)
     
     if (!strings_equal(opcode, len, OPCODE_TABLE[index].string_opcode, OPCODE_TABLE[index].len))
     {
-        printf("invalid token\n");
+        printf("invalid token. Line: %lld\n", line);
         exit(1);
     }
     return opcode_token;
