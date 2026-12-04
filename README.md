@@ -39,6 +39,12 @@ The planned hardware platform includes:
 - Memory-mapped peripherals
 - FPGA deployment
 
+## Future Plans
+- Atomic core setup
+- Pipelining
+- 3D graphics
+- Game engine
+
 ## Current Project Structure
 
 ```text
