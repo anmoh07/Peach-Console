@@ -1,7 +1,7 @@
 #include "token.h"
 #include "shared.h"
-#include <stdio.h>
-#include <stdlib.h>
+#include <stdio.h> //printing errors
+#include <stdlib.h> //malloc 
 
 //Function declarations
 program_information lexer(const char* start);
@@ -18,36 +18,38 @@ const char* token_type_to_string(token_type type);
 
 //the lexer recieves a C style string (terminated by '\0') and turns it into tokens
 
-
-
 int main()
 {
     char input[1024];
 
-    fgets(input, sizeof(input), stdin);
-
-    program_information p;
-
-    p = lexer(input);
-
     int i = 0;
+    int c;
+
+    while ((c = getchar()) != EOF && i < 1023)
+    {
+        input[i++] = c;
+    }
+
+    input[i] = '\0';
+
+    program_information p = lexer(input);
+
+    int token_index = 0;
+
     while (1)
     {
         printf("%s %.*s\n",
-            token_type_to_string(p.tokens[i].type),
-            p.tokens[i].length,
-            p.tokens[i].start);
+            token_type_to_string(p.tokens[token_index].type),
+            p.tokens[token_index].length,
+            p.tokens[token_index].start);
 
-        if (p.tokens[i].type == TOKEN_EOF)
+        if (p.tokens[token_index].type == TOKEN_EOF)
         {
-            printf("PROGRAM SIZE: %d\n", p.program_length);
             break;
         }
 
-        i++;
+        token_index++;
     }
-
-    printf("%d\n", p.tokens[i].type);
 
     return 0;
 }
@@ -68,8 +70,9 @@ program_information lexer(const char* start) //Takes in the C program as a strin
     token current_token;
     current_token.start = 0;
     current_token.length = 0;
-
+    
     char current_char;
+    int current_line = 1;
 
 
     while(*(start + i) != '\0')
@@ -85,6 +88,7 @@ program_information lexer(const char* start) //Takes in the C program as a strin
         if (is_alpha(current_char)) //If it starts with a character
         {
             current_token.start = (start + i);
+            current_token.line = current_line;
             while (is_alpha_or_num(current_char))
             {
                 current_token.length++; //How many characters this token has
@@ -94,6 +98,14 @@ program_information lexer(const char* start) //Takes in the C program as a strin
             if (equals(current_token.start, current_token.length, "int", 3))
             {
                 current_token.type = TOKEN_KW_INT;
+            }
+            else if (equals(current_token.start, current_token.length, "struct", 6))
+            {
+                current_token.type = TOKEN_KW_STRUCT;
+            }
+            else if (equals(current_token.start, current_token.length, "unsigned", 8))
+            {
+                current_token.type = TOKEN_KW_UNSIGNED;
             }
             else if (equals(current_token.start, current_token.length, "if", 2))
             {
@@ -119,9 +131,10 @@ program_information lexer(const char* start) //Takes in the C program as a strin
             current_token = reset_token();
             
         }
-        else if (is_num(current_char)) //Integer literal, gonna finish later
+        else if (is_num(current_char)) //Integer literal
         {  
             current_token.start = (start + i);
+            current_token.line = current_line;
             while (is_num(current_char))
             {
                 i++;
@@ -180,6 +193,18 @@ program_information lexer(const char* start) //Takes in the C program as a strin
                     current_token = set_token(1, start + i, TOKEN_RIGHT_BRACE);
                     i++;
                     break;
+                case '^':
+                    current_token = set_token(1, start + i, TOKEN_XOR_BW);
+                    i++;
+                    break;
+                case '~':
+                    current_token = set_token(1, start + i, TOKEN_NOT_BW);
+                    i++;
+                    break;
+                case '.':
+                    current_token = set_token(1, start + i, TOKEN_DOT);
+                    i++;
+                    break;    
                 case '=':
                 {
                     if (*(start + i + 1) == '=')
@@ -201,9 +226,9 @@ program_information lexer(const char* start) //Takes in the C program as a strin
                         current_token = set_token(2, start + i, TOKEN_NOT_EQUAL);
                         i += 2;
                     }
-                    else //error for now, easier to deal with once ! is supported
+                    else 
                     {
-                        current_token = set_token(1, start + i, TOKEN_ERROR);
+                        current_token = set_token(1, start + i, TOKEN_EXCLAMATION);
                         i++;
                     }
                     break;
@@ -213,6 +238,11 @@ program_information lexer(const char* start) //Takes in the C program as a strin
                     if (*(start + i + 1) == '=')
                     {
                         current_token = set_token(2, start + i, TOKEN_LESS_THAN_EQUAL_TO);
+                        i += 2;
+                    }
+                    else if (*(start + i + 1) == '<')
+                    {
+                        current_token = set_token(2, start + i, TOKEN_LEFT_SHIFT_BW);
                         i += 2;
                     }
                     else
@@ -229,6 +259,11 @@ program_information lexer(const char* start) //Takes in the C program as a strin
                         current_token = set_token(2, start + i, TOKEN_GREATER_THAN_EQUAL_TO);
                         i += 2;
                     }
+                    else if (*(start + i + 1) == '>')
+                    {
+                        current_token = set_token(2, start + i, TOKEN_RIGHT_SHIFT_BW);
+                        i += 2;
+                    }
                     else
                     {
                         current_token = set_token(1, start + i, TOKEN_GREATER_THAN);
@@ -236,17 +271,50 @@ program_information lexer(const char* start) //Takes in the C program as a strin
                     }
                     break;
                 }
+                case '&':
+                {
+                    if (*(start + i + 1) == '&')
+                    {
+                        current_token = set_token(2, start + i, TOKEN_AND);
+                        i += 2;
+                    }
+                    else
+                    {
+                        current_token = set_token(1, start + i, TOKEN_AND_BW);
+                        i++;
+                    }
+                    break;
+                }
+                case '|':
+                {
+                    if (*(start + i + 1) == '|')
+                    {
+                        current_token = set_token(2, start + i, TOKEN_OR);
+                        i += 2;
+                    }
+                    else
+                    {
+                        current_token = set_token(1, start + i, TOKEN_OR_BW);
+                        i++;
+                    }
+                    break;
+                }
                 case ' ': 
-                case '\n':
                 case '\t':
+                case '\r':
                     i++;
                     continue; //skip over them
+                case '\n':
+                    i++;
+                    current_line++;
+                    continue;
                 default:
                     current_token = set_token(1, start + i, TOKEN_ERROR);
                     i++;
                     break;
                 
             }
+            current_token.line = current_line;
             add_token(program, current_token, program_count++);
             current_token = reset_token();
         }
@@ -259,6 +327,7 @@ program_information lexer(const char* start) //Takes in the C program as a strin
     }
 
     current_token = set_token(0, start + i, TOKEN_EOF); //Creating EOF token
+    current_token.line = current_line;
     add_token(program, current_token, program_count++); //Adding it to tokens array
 
     program_information p; //passing in program length 
@@ -367,6 +436,7 @@ token set_token(int length, const char* start, token_type type)
     token.length = length;
     token.start = start;
     token.type = type;
+    token.line = 0;
     return token;
 }
 
@@ -408,6 +478,20 @@ const char* token_type_to_string(token_type type)
 
         case TOKEN_ERROR: return "ERROR";
         case TOKEN_EOF: return "EOF";
+
+        case TOKEN_KW_UNSIGNED:     return "KW_UNSIGNED";
+        case TOKEN_KW_STRUCT:       return "KW_STRUCT";
+
+        case TOKEN_EXCLAMATION:     return "EXCLAMATION";
+        case TOKEN_AND:             return "AND";
+        case TOKEN_OR:              return "OR";
+        case TOKEN_AND_BW:          return "AND_BW";
+        case TOKEN_OR_BW:           return "OR_BW";
+        case TOKEN_XOR_BW:          return "XOR_BW";
+        case TOKEN_NOT_BW:          return "NOT_BW";
+        case TOKEN_LEFT_SHIFT_BW:   return "LEFT_SHIFT_BW";
+        case TOKEN_RIGHT_SHIFT_BW:  return "RIGHT_SHIFT_BW";
+        case TOKEN_DOT:             return "DOT";
 
         default: return "UNKNOWN";
     }
